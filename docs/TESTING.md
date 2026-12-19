@@ -73,6 +73,14 @@ Again expect No, then Yes. Compare `pmset -g custom` with the snapshot at `~/Lib
 3. Use the **existing remote connection** to request fresh work repeatedly for at least five minutes. For a shell you already have, run `date -u` and `./status.command` from the checkout every 15–30 seconds. A changing timestamp or a distinct reply to a new request is stronger evidence than an app badge. No new service is needed.
 4. After the full interval, reopen the lid and inspect the local result. If the connection stops answering, reopen the lid, check the power log and restore normal sleep. Do not count a short dark wake as a pass.
 
+### Testing through an app instead of a shell
+
+Open the conversation hosted on the Mac and exchange a short, unique message before closing the lid. While it is closed, repeat that exchange at the start, in the middle and after five minutes. A reply sent through another chat or a cached online badge does not prove the original path works. Preserve the exact time of any offline message so it can be compared with the Mac’s sleep log.
+
+For Codex on a phone, choose the correct computer under [Codex or Remote](https://learn.chatgpt.com/docs/remote-connections). If a task is still running, [use Steer to deliver each test immediately](https://developers.openai.com/blog/mastering-codex-remote-for-engineering). Queued messages can wait for the turn to finish. The documented closed-lid setup uses an external display. This project tests the monitorless case experimentally.
+
+### Reading the result
+
 The local observer samples twice a second. It checks the continuous and awake clocks, the lid sensor, power, console, lock and display inventory. A gap over two seconds, more than 0.1 seconds of clock divergence, a changed power counter or an intervening sleep/wake event prevents a pass. It reads `pmset -g log` locally and prints only event categories and times. The screen-lock flag and log formats are OS-dependent. Missing evidence should remain unverified.
 
 The local program cannot prove reachability by itself. A pass requires both uninterrupted **local evidence** and **fresh remote replies** throughout the same interval. Repeat on the other approved network before claiming both work.
