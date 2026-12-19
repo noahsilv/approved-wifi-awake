@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>ApprovedWifiAwake</string>
+  <key>CFBundleIdentifier</key><string>local.ApprovedWifiAwake</string>
+  <key>CFBundleName</key><string>Approved Wi-Fi Awake</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>LSUIElement</key><true/>
+  <key>NSLocationUsageDescription</key>
+  <string>Check the connected Wi-Fi locally to keep your Mac awake only on AC power and either approved network.</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Check the connected Wi-Fi locally to keep your Mac awake only on AC power and either approved network.</string>
+</dict>
+</plist>

@@ -1,0 +1,20 @@
+# Private data or build products must never go in a commit.
+profiles.plist
+**/profiles.plist
+**/pair
+**/status
+*.app/
+*.dSYM/
+.DS_Store
+__pycache__/
+*.py[cod]
+*.o
+*.log
+*.csv
+*.trace
+*.jsonl
+*.cdhash
+build/
+.cache/
+.env*
+private/

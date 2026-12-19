@@ -1,0 +1,116 @@
+set -eu
+umask 077
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+cd /
+D=/Library/PrivilegedHelperTools/local.ApprovedWifiAwake
+L=/Library/LaunchDaemons/local.ApprovedWifiAwake
+C=system/local.ApprovedWifiAwake.control
+G=system/local.ApprovedWifiAwake.guard
+/bin/test "$(/usr/bin/id -u)" = 0
+has_state() {
+    /usr/sbin/ioreg -r -n IOPMrootDomain -d 1 | /usr/bin/grep -q "\"SleepDisabled\" = $1"
+}
+check_open() {
+    /usr/sbin/ioreg -r -n IOPMrootDomain -d 1 | /usr/bin/grep -q '"AppleClamshellState" = No'
+    /usr/bin/pmset -g batt | /usr/bin/grep -q "Now drawing from 'AC Power'"
+}
+wait_for() {
+    i=0
+    while [ "$i" -lt 36 ]; do
+        if has_state "$1"; then return 0; fi
+        /bin/sleep 0.25
+        i=$((i+1))
+    done
+    echo "Timed out waiting for SleepDisabled = $1" >&2
+    return 1
+}
+verify_absent() {
+    for path in "$D" "$L.guard.plist" "$L.control.plist"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then echo "Refusing to overwrite a system file." >&2; return 1; fi
+    done
+    if /bin/launchctl print "$C" >/dev/null 2>&1 || /bin/launchctl print "$G" >/dev/null 2>&1; then
+        echo "A service is already loaded." >&2
+        return 1
+    fi
+    has_state No
+}
+copy_checked() {
+    # Open the copy for the first time under a newly created root-only directory.
+    # No installer component executes from the user's writable staging area.
+    /bin/cat "$1" > "$D/$2"
+    /bin/test "$(/usr/bin/openssl dgst -sha256 "$D/$2" | /usr/bin/awk '{print $NF}')" = "$3"
+    /usr/sbin/chown 0:0 "$D/$2"
+    /bin/chmod "$4" "$D/$2"
+}
+cleanup() {
+    result=$?
+    trap - EXIT HUP INT TERM
+    set +e
+    /bin/rm -f "$D/enabled"
+    for label in "$C" "$G"; do
+        /bin/launchctl kill SIGCONT "$label" 2>/dev/null || :
+        /bin/launchctl bootout "$label" 2>/dev/null || :
+    done
+    /usr/bin/pmset disablesleep 0
+    if [ -f "$D/events" ]; then
+        /usr/bin/grep -E '^[0-9]+ (control|guard) [a-z0-9-]+$' "$D/events" | /usr/bin/tail -25 >&2
+    fi
+    if has_state No && ! /bin/launchctl print "$G" >/dev/null 2>&1 && ! /bin/launchctl print "$C" >/dev/null 2>&1; then
+        /bin/rm -f "$L.control.plist" "$L.guard.plist" "$D/power" "$D/pair" "$D/uninstall" "$D/events" "$D/guard.plist" "$D/control.plist"
+        /bin/rmdir "$D"
+        echo "Cleaned up. Verified SleepDisabled = No." >&2
+    else
+        echo "Activation inhibited. Run Rollback.command." >&2
+    fi
+    if [ "$result" = 0 ]; then result=1; fi
+    exit "$result"
+}
+install_services() {
+    verify_absent
+    check_open
+    /bin/mkdir -m 0700 "$D"
+    trap cleanup EXIT HUP INT TERM
+    /usr/sbin/chown 0:0 "$D"
+    /bin/chmod -N "$D"
+    /bin/chmod 0700 "$D"
+@PAYLOAD@
+    /usr/bin/codesign --verify --strict "$D/power"
+    /bin/sh -n "$D/uninstall"
+    /usr/bin/plutil -lint -s "$D/control.plist" "$D/guard.plist"
+    : > "$D/events"
+    /bin/chmod 0600 "$D/events"
+    /bin/mv "$D/control.plist" "$L.control.plist"
+    /bin/mv "$D/guard.plist" "$L.guard.plist"
+    /bin/launchctl bootstrap system "$L.guard.plist"
+    /bin/launchctl bootstrap system "$L.control.plist"
+    /bin/sleep 2
+    /bin/launchctl print "$G" | /usr/bin/grep -q 'state = running'
+    /bin/launchctl print "$C" | /usr/bin/grep -q 'state = running'
+    has_state No
+    check_open
+    : > "$D/enabled"
+    wait_for Yes
+    /bin/sleep 2
+    has_state Yes
+    echo 'Both services are running. Live activation verified.'
+}
+install_services
+for svc in "$C" "$G"; do
+    check_open
+    /bin/launchctl kill SIGSTOP "$svc"
+    wait_for No
+    /bin/sleep 1
+    has_state No
+    /bin/launchctl kill SIGCONT "$svc"
+    wait_for Yes
+    echo "Suspension, expiry and recovery passed for $svc."
+done
+check_open
+"$D/uninstall"
+verify_absent
+trap - EXIT HUP INT TERM
+echo 'Verified system rollback before reinstalling.'
+install_services
+/usr/bin/stat -f '%Su:%Sg %Sp %N' "$D" "$D/pair" "$D/power" "$D/uninstall" "$L.guard.plist" "$L.control.plist"
+trap - EXIT HUP INT TERM

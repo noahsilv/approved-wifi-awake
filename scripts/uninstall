@@ -1,0 +1,40 @@
+#!/bin/sh
+# Installed root:wheel 0700 inside a root:wheel 0700 directory. No user input.
+set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+cd /
+D=/Library/PrivilegedHelperTools/local.ApprovedWifiAwake
+L=/Library/LaunchDaemons/local.ApprovedWifiAwake
+/bin/test "$(/usr/bin/id -u)" = 0
+/bin/rm -f "$D/enabled"
+restore_sleep() {
+    /usr/bin/pmset disablesleep 0
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if /usr/sbin/ioreg -r -n IOPMrootDomain -d 1 | /usr/bin/grep -q '"SleepDisabled" = No'; then return 0; fi
+        /bin/sleep 0.25
+    done
+    return 1
+}
+restore_sleep
+for role in control guard; do
+    svc="system/local.ApprovedWifiAwake.$role"
+    if /bin/launchctl print "$svc" >/dev/null 2>&1; then
+        /bin/launchctl kill SIGCONT "$svc" 2>/dev/null || :
+        /bin/launchctl bootout "$svc" 2>/dev/null || :
+    fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if ! /bin/launchctl print "$svc" >/dev/null 2>&1; then break; fi
+        /bin/sleep 0.25
+    done
+    if /bin/launchctl print "$svc" >/dev/null 2>&1; then
+        restore_sleep
+        echo "Could not unload $role. Activation is inhibited." >&2
+        exit 1
+    fi
+done
+restore_sleep
+/bin/rm -f "$L.control.plist" "$L.guard.plist"
+/bin/rm -f "$D/power" "$D/pair" "$D/events" "$D/uninstall"
+/bin/rmdir "$D"
+echo 'Removed the two system services and verified SleepDisabled = No.'
