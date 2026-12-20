@@ -11,6 +11,19 @@ Keep a Mac laptop awake for an existing remote connection, including with the li
 
 **Experimental.** This changes the system-wide `pmset disablesleep` setting. It can affect manual sleep as well as closing the lid. It does not set up remote access, turn off locking, prevent display sleep, open a network port or guarantee that a network will keep a connection alive. Check the result on your own hardware before depending on it.
 
+## What has been tested
+
+A local installation of the controller, watchdog and signed sensor was exercised on one Apple silicon Mac. The public package uses its own identifier and a fresh-install workflow. Its clean build and synthetic tests were checked separately.
+
+| Check | Evidence |
+| --- | --- |
+| Lid open, AC, one authorized network | Live activation passed. The locked Mac continued answering fresh requests with its display asleep. |
+| App freeze or crash, stale or fabricated diagnostic | Normal sleep returned on the real Mac. |
+| Controller or watchdog suspended | Each remaining process restored normal sleep. Uninstallation and reinstallation were exercised. |
+| Actual Wi-Fi link loss | The first sample with the override off arrived within one second of the recorded link-down event. |
+| Exact match, unapproved identity, unreadable identity, battery and logout decisions | Synthetic tests passed. A battery interval was observed with the override already off. AC loss alone, real logout, reboot and the second network still need separate hardware tests. |
+| Locked, lid closed, no monitor | Experimental. A five-minute end-to-end phone test is still pending. |
+
 ## Before you start
 
 - Use a Mac you administer, with a local desktop session and Apple Command Line Tools including Clang, Swift and Python 3. The development machine ran macOS 27.2 on Apple silicon. Older releases and Intel Macs are unverified.
