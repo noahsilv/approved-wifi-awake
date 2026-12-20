@@ -13,6 +13,7 @@ bool system_on_ac(void) {
     return result;
 }
 
+#ifdef CLOSED_LID_EXPERIMENT
 // Called only on the app's main queue. Only a system Mach service can receive this.
 static xpc_connection_t channel;
 static uint64_t generation;
@@ -34,3 +35,65 @@ void pulse(uint64_t sampled, const void *identity, size_t count) {
         xpc_dictionary_set_data(message, "network", identity, count);
     xpc_connection_send_message(channel, message);
 }
+
+#else
+#import "policy.h"
+#import <IOKit/IOKitLib.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
+#import <sys/stat.h>
+#import <time.h>
+#import <unistd.h>
+
+// Default mode only affects idle sleep. It never invokes pmset or uses a system service.
+static IOPMAssertionID assertion;
+
+static bool activeOpenConsole(void) {
+    struct stat console;
+    if (stat("/dev/console", &console) != 0 || console.st_uid != getuid()) return false;
+    io_service_t root =
+        IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (!root) return false;
+    CFTypeRef lid =
+        IORegistryEntryCreateCFProperty(root, CFSTR("AppleClamshellState"), kCFAllocatorDefault, 0);
+    IOObjectRelease(root);
+    bool isOpen = lid && CFEqual(lid, kCFBooleanFalse);
+    if (lid) CFRelease(lid);
+    return isOpen;
+}
+
+static void releaseIdle(void) {
+    if (assertion) IOPMAssertionRelease(assertion);
+    assertion = 0;
+}
+
+// An OS-enforced timeout releases idle protection even if the app freezes.
+void pulse(uint64_t sampled, const void *identity, size_t count) {
+    if (!identity || count == 0 || count > 32 || !system_on_ac() || !activeOpenConsole()) {
+        releaseIdle();
+        return;
+    }
+    uint64_t t = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    if (!recent(sampled, t, MAX_TRANSIT)) {
+        releaseIdle();
+        return;
+    }
+    double seconds = (double)(LEASE - (t - sampled)) / SEC;
+    if (assertion) {
+        CFNumberRef timeout = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &seconds);
+        if (!timeout) {
+            releaseIdle();
+            return;
+        }
+        IOReturn result = IOPMAssertionSetProperty(assertion, kIOPMAssertionTimeoutKey, timeout);
+        CFRelease(timeout);
+        if (result == kIOReturnSuccess) return;
+        releaseIdle();
+    }
+    IOPMAssertionID id = 0;
+    if (IOPMAssertionCreateWithDescription(kIOPMAssertionTypePreventUserIdleSystemSleep,
+                                           CFSTR("Approved Wi-Fi on AC with the lid open"), NULL,
+                                           NULL, NULL, seconds, kIOPMAssertionTimeoutActionTurnOff,
+                                           &id) == kIOReturnSuccess)
+        assertion = id;
+}
+#endif

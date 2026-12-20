@@ -9,7 +9,8 @@ app="$HOME/Applications/Approved Wi-Fi Awake.app"
 agent="$HOME/Library/LaunchAgents/local.ApprovedWifiAwake.login.plist"
 systemDir=/Library/PrivilegedHelperTools/local.ApprovedWifiAwake
 [[ -f "$support/.local.ApprovedWifiAwake" ]] || { echo "No matching installation for this account."; exit 1; }
-if [[ -d "$systemDir" ]]; then
+mode=$(/bin/cat "$support/.local.ApprovedWifiAwake")
+if [[ "$mode" != idle && -d "$systemDir" ]]; then
     /usr/bin/osascript <<'APPLESCRIPT'
 do shell script "/Library/PrivilegedHelperTools/local.ApprovedWifiAwake/uninstall" with administrator privileges with prompt "Restore normal sleep and remove the Approved Wi-Fi Awake services."
 APPLESCRIPT
@@ -19,7 +20,7 @@ for role in control guard; do
         echo "A service remains. Check the recovery instructions before deleting files."; exit 1
     fi
 done
-if ! /usr/sbin/ioreg -r -n IOPMrootDomain -d 1 | /usr/bin/grep -q '"SleepDisabled" = No'; then
+if [[ "$mode" != idle ]] && ! /usr/sbin/ioreg -r -n IOPMrootDomain -d 1 | /usr/bin/grep -q '"SleepDisabled" = No'; then
     echo "Normal sleep has not been verified. Follow the recovery instructions."; exit 1
 fi
 /bin/launchctl bootout "gui/$EUID/local.ApprovedWifiAwake.login" 2>/dev/null || true
@@ -34,4 +35,4 @@ archive=$(/usr/bin/mktemp -d "$HOME/Library/Application Support/Approved Wi-Fi A
 if [[ -f "$agent" ]]; then /bin/mv "$agent" "$archive/login.plist"; fi
 if [[ -d "$app" ]]; then /bin/mv "$app" "$archive/App.retired"; fi
 /bin/mv "$support" "$archive/Support"
-echo "Normal sleep verified. Services and login item removed. Private copies remain in $archive"
+echo "App and login item removed. Private copies remain in $archive"

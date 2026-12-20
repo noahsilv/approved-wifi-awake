@@ -1,4 +1,4 @@
-"""Build locally, pin this sensor, and stage a narrowly specified system transaction."""
+"""Install the user-only lid-open helper. The closed-lid experiment requires explicit opt-in."""
 import argparse
 import getpass
 import hashlib
@@ -71,13 +71,14 @@ def signature(app):
     return m.group(1)
 
 
-def build(stage, items):
+def build(stage, items, *, experimental=False):
     bundle = stage / APP.name
     exe = bundle / 'Contents/MacOS/ApprovedWifiAwake'
     exe.parent.mkdir(parents=True, mode=0o700)
     shutil.copyfile(SRC / 'Info.plist', bundle / 'Contents/Info.plist')
     flags = ['-O2', '-fobjc-arc', '-fblocks', '-Wall', '-Wextra', '-Werror']
-    run('/usr/bin/xcrun', 'clang', *flags, '-c', SRC / 'sensor.m', '-o', stage / 'sensor.o')
+    definitions = ['-DCLOSED_LID_EXPERIMENT=1'] if experimental else []
+    run('/usr/bin/xcrun', 'clang', *flags, *definitions, '-c', SRC / 'sensor.m', '-o', stage / 'sensor.o')
     run('/usr/bin/xcrun', 'swiftc', '-O', '-module-name', 'ApprovedWifiAwake',
         '-import-objc-header', SRC / 'sensor.h', SRC / 'main.swift',
         stage / 'sensor.o', '-framework', 'IOKit', '-o', exe)
@@ -87,6 +88,8 @@ def build(stage, items):
     digest = signature(bundle)
     requirement = 'identifier "' + LABEL + '" and cdhash H"' + digest + '"'
     run('/usr/bin/codesign', '--verify', '--strict', '-R=' + requirement, bundle)
+    if not experimental:
+        return bundle, digest
     run('/usr/bin/xcrun', 'clang', *flags, '-Wno-deprecated-declarations',
         '-DOWNER_UID=' + str(os.getuid()), '-DSENSOR_HASH="' + digest + '"',
         SRC / 'power.m', '-o', stage / 'power', '-framework', 'Security',
@@ -152,9 +155,10 @@ def preflight():
             'A system sleep override already exists.')
 
 
-def install_user(bundle, digest, items):
+def install_user(bundle, digest, items, *, experimental=False):
     SUPPORT.mkdir(parents=True, mode=0o700)
-    (SUPPORT / '.local.ApprovedWifiAwake').touch(mode=0o600)
+    (SUPPORT / '.local.ApprovedWifiAwake').write_text(
+        'experiment' if experimental else 'idle')
     rollback = SUPPORT / 'Rollback.command'
     shutil.copyfile(SCRIPTS / 'Rollback.command', rollback)
     rollback.chmod(0o700)
@@ -190,6 +194,8 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--profiles', type=Path, help='Private plist containing two Data values')
     group.add_argument('--check', action='store_true', help='Build with synthetic values only')
+    parser.add_argument('--experimental-closed-lid', action='store_true',
+                        help='Lab use only. Enables the privileged experiment that failed battery sleep validation.')
     args = parser.parse_args()
     require(sys.platform == 'darwin' and os.getuid() != 0, 'Use macOS, without sudo.')
     if args.check:
@@ -199,14 +205,35 @@ def main():
         items = get_pair(args.profiles)
     with tempfile.TemporaryDirectory(prefix='ApprovedWifiAwake-') as tmp:
         stage = Path(tmp)
-        bundle, digest = build(stage, items)
-        script = system_script(stage)
         if args.check:
-            print('Build, signatures, plists and administrative script syntax passed. Nothing installed.')
+            idle = stage / 'idle'
+            experiment = stage / 'experiment'
+            idle_bundle, _ = build(idle, items)
+            require(not any((idle / name).exists() for name in ARTIFACTS),
+                    'The idle build unexpectedly staged a privileged component.')
+            exe = idle_bundle / 'Contents/MacOS/ApprovedWifiAwake'
+            symbols = run('/usr/bin/nm', '-u', exe)
+            require('_IOPMAssertionCreateWithDescription' in symbols and
+                    '_xpc_connection_create_mach_service' not in symbols,
+                    'The default sensor must use only the idle assertion path.')
+            build(experiment, items, experimental=True)
+            system_script(experiment)
+            print('Both builds, signatures, mode isolation, plists and shell syntax passed. Nothing installed.')
             return
+        experimental = args.experimental_closed_lid
+        if experimental:
+            print('WARNING: The closed-lid experiment failed actual sleep after unplugging. '
+                  'Keep the Mac supervised and open the lid before unplugging.', flush=True)
+        bundle, digest = build(stage, items, experimental=experimental)
+        script = system_script(stage) if experimental else None
         preflight()
-        print('Preparing the app and rollback before any sleep override.')
-        install_user(bundle, digest, items)
+        print('Preparing the app and rollback.')
+        install_user(bundle, digest, items, experimental=experimental)
+        if not experimental:
+            print('Lid-open helper installed. No system jobs or sleep preferences changed.')
+            print('Check the live idle assertion with ./status.command')
+            print('Rollback:', SUPPORT / 'Rollback.command')
+            return
         require(run(stage / 'power', '--inspect').strip() == 'AC=1 console=1 SleepDisabled=0',
                 'The power state changed. Recheck the Mac before installing.')
         authorize(script)

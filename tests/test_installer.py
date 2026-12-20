@@ -5,6 +5,9 @@ import plistlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
+from contextlib import redirect_stdout
+from io import StringIO
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('installer', ROOT / 'scripts/install.py')
@@ -55,6 +58,49 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(ent, {'com.apple.security.personal-information.location': True})
         info = plistlib.loads((ROOT / 'src/Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIdentifier'], install.LABEL)
+
+    def test_default_cannot_enter_the_privileged_path(self):
+        pair = [b'example-a', b'example-b']
+        with mock.patch.object(install.sys, 'argv', ['install.command']), \
+                mock.patch.object(install, 'preflight'), \
+                mock.patch.object(install, 'get_pair', return_value=pair), \
+                mock.patch.object(install, 'build', return_value=('app', 'hash')) as build, \
+                mock.patch.object(install, 'install_user') as install_user, \
+                mock.patch.object(install, 'system_script') as stage, \
+                mock.patch.object(install, 'authorize') as auth, redirect_stdout(StringIO()):
+            install.main()
+            self.assertFalse(build.call_args.kwargs['experimental'])
+            install_user.assert_called_once_with('app', 'hash', pair, experimental=False)
+            stage.assert_not_called()
+            auth.assert_not_called()
+
+    def test_user_install_preserves_bytes_and_creates_rollback_first(self):
+        pair = [b'a\x00b', b'\xff\x01x']
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            app = home / 'Applications/test.app'
+            support = home / 'Library/Application Support/test'
+            login = home / 'Library/LaunchAgents/test.plist'
+            bundle = home / 'fixture.app'
+            bundle.mkdir()
+            commands = []
+
+            def fake_run(*args):
+                commands.append(str(args[0]))
+                if args[0] == '/bin/launchctl':
+                    self.assertTrue((support / 'Rollback.command').is_file())
+                    self.assertEqual(plistlib.loads((support / 'profiles.plist').read_bytes()), pair)
+                    (support / 'status').write_text(
+                        'profiles=2 identityAvailable=true approved=true AC=true')
+                return ''
+
+            with mock.patch.multiple(install, APP=app, SUPPORT=support, LOGIN=login), \
+                    mock.patch.object(install, 'signature', return_value='hash'), \
+                    mock.patch.object(install, 'run', side_effect=fake_run), redirect_stdout(StringIO()):
+                install.install_user(bundle, 'hash', pair)
+            self.assertEqual((support / '.local.ApprovedWifiAwake').read_text(), 'idle')
+            self.assertNotIn('/usr/bin/osascript', commands)
+            self.assertEqual(plistlib.loads(login.read_bytes())['ProgramArguments'][-1], str(app))
 
     def test_restore_before_removal(self):
         uninstall = (ROOT / 'scripts/uninstall').read_text()

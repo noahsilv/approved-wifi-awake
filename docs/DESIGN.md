@@ -1,6 +1,14 @@
 # Design and recovery
 
-## Decision path
+## Default lid-open mode
+
+The default build links the idle branch of `src/sensor.m` to the Swift app. It checks the exact current Wi-Fi identity, AC, active console ownership and the lid sensor. Matching readings renew a short `PreventUserIdleSystemSleep` assertion through IOKit. Loss of eligibility releases it. An OS-managed timeout turns the assertion off if the app does not renew it. The idle build never creates an XPC service connection, installs a system job, enrolls a root copy of the networks or invokes `pmset` to change settings.
+
+Only the app, its private support directory and a login item are installed. The status command also reads the actual power assertions. The standard rollback removes these user components without administrative access.
+
+## Experimental decision path
+
+**The remaining sections describe the failed closed-lid experiment.** A Mac that lost AC with its lid already closed continued running for 47 minutes on battery even though the system override was cleared. A separate app held an idle-sleep assertion at the time. There is no evidence that merely clearing the override replays the earlier lid-close event. This project never issues a forced sleep command.
 
 ```text
 Logged-in user                         System launchd domain
@@ -51,7 +59,7 @@ The app does not supply an indefinite idle-sleep assertion. Power operations use
 
 A matching SSID does not authenticate the physical network. A stale value reported by the operating system cannot be distinguished from a current value by comparing bytes. No network association, Wi-Fi password, firewall, remote-login, display or screen-lock setting is changed. Network policies, VPNs, idle timeouts and remote applications still determine end-to-end availability.
 
-## Files and privileges
+## Files and privileges for the experiment
 
 | Path | Function |
 | --- | --- |
@@ -67,7 +75,7 @@ The app itself is ad hoc signed, not notarized. Changing or rebuilding it can re
 
 ## Manual recovery
 
-Prefer the [normal rollback](../README.md#remove-and-restore-normal-sleep). For damaged installations only, open the lid and use a local administrator session. These paths apply to the public build. Never substitute a similarly named user-owned executable.
+The following instructions concern only the experimental system jobs. Prefer the [normal rollback](../README.md#remove-and-restore-normal-sleep). For damaged installations only, open the lid and use a local administrator session. These paths apply to the public build. Never substitute a similarly named user-owned executable.
 
 1. Inhibit further activation and unload the exact two jobs. A missing job can report that it could not be found.
 
