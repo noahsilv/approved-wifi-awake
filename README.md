@@ -1,6 +1,11 @@
 # Approved Wi-Fi Awake
 
-Keep a Mac laptop awake for an existing remote connection, including with the lid closed and no external display. The app enables the system sleep override only while macOS reports AC power and the current Wi-Fi identity exactly matches one of two local profiles.
+> [!WARNING]
+> **Do not rely on the closed-lid experiment for unattended use.** On a real Mac, unplugging after closing the lid cleared the system sleep override within half a second, yet the machine stayed awake on battery for another 47 minutes. An independent application held an idle-sleep assertion. The exact cause of the missing lid sleep is unresolved. The experimental installation was removed.
+>
+> If you installed it, open the lid and [run rollback](#remove-and-restore-normal-sleep). Confirm actual sleep or shut down before packing the laptop. Setting `SleepDisabled` to No alone does not establish sleep.
+
+This project tests an AC and Wi-Fi policy for a Mac laptop. The experimental system override requires AC power and an exact byte match to one of two local profiles.
 
 | Power | Current Wi-Fi | Healthy app and watchdog | Desired `SleepDisabled` |
 | --- | --- | --- | --- |
@@ -21,8 +26,9 @@ A local installation of the controller, watchdog and signed sensor was exercised
 | App freeze or crash, stale or fabricated diagnostic | Normal sleep returned on the real Mac. |
 | Controller or watchdog suspended | Each remaining process restored normal sleep. Uninstallation and reinstallation were exercised. |
 | Actual Wi-Fi link loss | The first sample with the override off arrived within one second of the recorded link-down event. |
-| Exact match, unapproved identity, unreadable identity, battery and logout decisions | Synthetic tests passed. A battery interval was observed with the override already off. AC loss alone, real logout, reboot and the second network still need separate hardware tests. |
-| Locked, lid closed, no monitor | Experimental. A five-minute end-to-end phone test is still pending. |
+| Unplug after closing the lid | **Failed the practical sleep check.** The override cleared promptly. The Mac stayed awake on battery despite the closed lid. |
+| Other inputs | A real nonmatching network on battery was observed with protection off. Isolated unapproved Wi-Fi on AC, unavailable identity, logout, reboot and the second approved profile still need hardware verification. |
+| Locked, lid closed, no monitor | Unverified. The short AC interval was unlocked. No five-minute phone test passed. |
 
 ## Before you start
 
